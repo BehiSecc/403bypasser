@@ -54,8 +54,9 @@ func TestCLIEndToEndDiffsByDefault(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		`BASELINE  403  37 B  GET  "Forbidden"  ` + srv.URL + `/secret`,
-		"200           39 B  GET      Admin Panel  status, title, size (+2 B)",
-		"201           11 B  POST     -            status, type (application/json), title, size (-26 B)",
+		"STATUS        SIZE  METHOD   TITLE        REQUEST",
+		"200           39 B  GET      Admin Panel  " + srv.URL + "/secret  [Myheader: value]",
+		"201           11 B  POST     -            " + srv.URL + "/secret",
 		"1 matched baseline, 1 matched not-found (404, 37 B)",
 	} {
 		if !strings.Contains(out, want) {

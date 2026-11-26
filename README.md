@@ -13,7 +13,7 @@ go build -o mytool ./cmd/mytool
 
 Before running `cases.txt`, `mytool` probes `GET {base}/{path}` twice to detect dynamic body jitter and probes a random sibling path to fingerprint generic or soft-404 responses.
 
-- Prints the `BASELINE` line first, then only cases that differ from it (plus any request errors) with the exact diff reasons (`status`, `size`, `title`, `location`, `type`, `words`, `body`).
+- Prints the `BASELINE` line first, then only cases that differ from it (plus any request errors) across status, size, title, redirect target, content type, word count, or body hash.
 - Collapses cases that match the baseline or the not-found fingerprint into a summary count at the bottom.
 - Falls back to printing all results if the baseline probe fails.
 

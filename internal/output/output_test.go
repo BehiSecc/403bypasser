@@ -69,9 +69,9 @@ func TestWriteReportWithFindingsAndSummary(t *testing.T) {
 	wantLines := []string{
 		`BASELINE  403  148 B  GET  "403 Forbidden"  https://example.com/admin`,
 		"",
-		"STATUS        SIZE  METHOD   TITLE        DIFF                           REQUEST",
-		"200         2400 B  GET      Admin Panel  status, title, size (+2252 B)  https://example.com/admin  [Myheader: value]",
-		"ERR              -  GET      -            error                          https://bad.local/admin  (connection refused)",
+		"STATUS        SIZE  METHOD   TITLE        REQUEST",
+		"200         2400 B  GET      Admin Panel  https://example.com/admin  [Myheader: value]",
+		"ERR              -  GET      -            https://bad.local/admin  (connection refused)",
 		"",
 		"4 matched baseline, 2 matched not-found (404, 162 B)",
 	}
@@ -252,7 +252,7 @@ func TestWriteReportColor(t *testing.T) {
 	}
 
 	got := buf.String()
-	if !strings.Contains(got, ansiGreen) || !strings.Contains(got, ansiMagenta) || !strings.Contains(got, ansiReset) {
+	if !strings.Contains(got, ansiGreen) || !strings.Contains(got, ansiYellow) || !strings.Contains(got, ansiReset) {
 		t.Fatalf("expected ANSI color codes in output: %q", got)
 	}
 }

@@ -13,13 +13,12 @@ import (
 )
 
 const (
-	ansiReset   = "\033[0m"
-	ansiDim     = "\033[2m"
-	ansiRed     = "\033[31m"
-	ansiGreen   = "\033[32m"
-	ansiYellow  = "\033[33m"
-	ansiCyan    = "\033[36m"
-	ansiMagenta = "\033[35m"
+	ansiReset  = "\033[0m"
+	ansiDim    = "\033[2m"
+	ansiRed    = "\033[31m"
+	ansiGreen  = "\033[32m"
+	ansiYellow = "\033[33m"
+	ansiCyan   = "\033[36m"
 
 	maxTitleWidth = 36
 )
@@ -47,19 +46,7 @@ func WriteReport(w io.Writer, report diff.Report, opts Options) error {
 		return err
 	}
 
-	// If baseline failed, show all results without diff filtering.
-	if report.Baseline == nil {
-		if _, err := fmt.Fprintln(w); err != nil {
-			return err
-		}
-		results := make([]runner.Result, len(report.Findings))
-		for i, f := range report.Findings {
-			results[i] = f.Result
-		}
-		return WriteTable(w, results, opts)
-	}
-
-	if len(report.Findings) == 0 {
+	if report.Baseline != nil && len(report.Findings) == 0 {
 		summary := formatMatchSummary(report)
 		line := "No differences found."
 		if summary != "" {
@@ -76,62 +63,29 @@ func WriteReport(w io.Writer, report diff.Report, opts Options) error {
 		return err
 	}
 
-	titles := make([]string, len(report.Findings))
-	diffs := make([]string, len(report.Findings))
-	titleWidth := len("TITLE")
-	diffWidth := len("DIFF")
-
+	results := make([]runner.Result, len(report.Findings))
 	for i, f := range report.Findings {
-		t := truncateRunes(f.Result.Title, maxTitleWidth)
-		titles[i] = t
-		if n := utf8.RuneCountInString(t); n > titleWidth {
-			titleWidth = n
-		}
-
-		d := strings.Join(f.Reasons, ", ")
-		diffs[i] = d
-		if n := utf8.RuneCountInString(d); n > diffWidth {
-			diffWidth = n
-		}
+		results[i] = f.Result
 	}
-
-	header := fmt.Sprintf("%-6s  %10s  %-7s  %s  %s  %s",
-		"STATUS", "SIZE", "METHOD", padRight("TITLE", titleWidth), padRight("DIFF", diffWidth), "REQUEST")
-	if opts.Color {
-		header = ansiDim + header + ansiReset
-	}
-	if _, err := fmt.Fprintln(w, header); err != nil {
+	if err := WriteTable(w, results, opts); err != nil {
 		return err
 	}
 
-	for i, f := range report.Findings {
-		r := f.Result
-		statusCell := formatStatus(r.StatusCode, r.Err, opts.Color)
-		sizeCell := formatSize(r.StatusCode, r.Size, r.Err)
-		methodCell := fmt.Sprintf("%-7s", r.Case.Method)
-		titleCell := formatTitle(titles[i], titleWidth, opts.Color)
-		diffCell := formatDiff(diffs[i], diffWidth, r.Err != nil, opts.Color)
-		reqCell := formatRequest(r.Case, r.Err, opts.Color)
-
-		if _, err := fmt.Fprintf(w, "%s  %s  %s  %s  %s  %s\n",
-			statusCell, sizeCell, methodCell, titleCell, diffCell, reqCell); err != nil {
-			return err
-		}
-	}
-
-	if summary := formatMatchSummary(report); summary != "" {
-		if opts.Color {
-			summary = ansiDim + summary + ansiReset
-		}
-		if _, err := fmt.Fprintf(w, "\n%s\n", summary); err != nil {
-			return err
+	if report.Baseline != nil {
+		if summary := formatMatchSummary(report); summary != "" {
+			if opts.Color {
+				summary = ansiDim + summary + ansiReset
+			}
+			if _, err := fmt.Fprintf(w, "\n%s\n", summary); err != nil {
+				return err
+			}
 		}
 	}
 
 	return nil
 }
 
-// WriteTable writes request results as an aligned table without diff filtering.
+// WriteTable writes request results as an aligned table.
 func WriteTable(w io.Writer, results []runner.Result, opts Options) error {
 	titles := make([]string, len(results))
 	titleWidth := len("TITLE")
@@ -287,17 +241,6 @@ func formatTitle(title string, width int, color bool) string {
 		return padded
 	}
 	return padRight(title, width)
-}
-
-func formatDiff(text string, width int, isErr, color bool) string {
-	padded := padRight(text, width)
-	if !color {
-		return padded
-	}
-	if isErr {
-		return ansiRed + padded + ansiReset
-	}
-	return ansiMagenta + padded + ansiReset
 }
 
 func truncateRunes(s string, max int) string {
