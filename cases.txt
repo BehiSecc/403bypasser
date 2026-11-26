@@ -1,0 +1,13 @@
+# One request case per line. Blank lines and lines starting with # are ignored.
+# Placeholders: {base} and {path}
+# Options: -H "Header: Value" (repeatable) and "| METHOD" (default GET)
+
+{base}/{path}
+{base}/{path}test
+{base}/{path}/
+{base}/{path} -H "Myheader: value"
+{base}/{path} -H "X-Custom-One: value1" -H "X-Custom-Two: value2"
+{base}/{path} | POST
+{base}/{path} | HEAD
+{base}/{path} | OPTIONS
+{base}/{path} -H "Content-Type: application/json" -H "X-Request-ID: 123" | POST

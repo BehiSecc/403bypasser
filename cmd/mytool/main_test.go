@@ -1,0 +1,82 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestCLIEndToEnd(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/secret" && r.Header.Get("Myheader") == "value":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("unlocked"))
+		case r.Method == http.MethodPost && r.URL.Path == "/secret":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte("posted"))
+		case r.URL.Path == "/secrettest":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("missing"))
+		default:
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("denied"))
+		}
+	}))
+	defer srv.Close()
+
+	casesPath := filepath.Join(t.TempDir(), "cases.txt")
+	content := strings.Join([]string{
+		`{base}/{path}`,
+		`{base}/{path}test`,
+		`{base}/{path} -H "Myheader: value"`,
+		`{base}/{path} | POST`,
+	}, "\n")
+	if err := os.WriteFile(casesPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("write cases file: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := run(context.Background(), []string{"-c", casesPath, srv.URL, "/secret"}, &stdout, &stderr, false)
+	if code != 0 {
+		t.Fatalf("run() exit code = %d, stderr = %s", code, stderr.String())
+	}
+
+	out := stdout.String()
+	for _, want := range []string{
+		"403            6 B  GET      " + srv.URL + "/secret",
+		"404            7 B  GET      " + srv.URL + "/secrettest",
+		"200            8 B  GET      " + srv.URL + "/secret  [Myheader: value]",
+		"201            6 B  POST     " + srv.URL + "/secret",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout missing %q\nfull output:\n%s", want, out)
+		}
+	}
+}
+
+func TestCLIValidationErrors(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+
+	if code := run(context.Background(), []string{}, &stdout, &stderr, false); code != 2 {
+		t.Fatalf("missing args exit code = %d, want 2", code)
+	}
+
+	stderr.Reset()
+	if code := run(context.Background(), []string{"https://example.com", "/api", "-c", "other.txt"}, &stdout, &stderr, false); code != 2 {
+		t.Fatalf("trailing flag exit code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "place flags before <url> <path>") {
+		t.Fatalf("expected helpful flag ordering hint, got: %s", stderr.String())
+	}
+
+	stderr.Reset()
+	if code := run(context.Background(), []string{"-c", "nonexistent.txt", "https://example.com", "/api"}, &stdout, &stderr, false); code != 1 {
+		t.Fatalf("missing file exit code = %d, want 1", code)
+	}
+}
