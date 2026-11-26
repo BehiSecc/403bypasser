@@ -1,0 +1,8 @@
+# Built binaries
+/mytool
+*.exe
+*.out
+
+# Test / coverage artifacts
+*.test
+coverage.*
