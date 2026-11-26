@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"mytool/internal/diff"
-	"mytool/internal/parser"
-	"mytool/internal/runner"
+	"403bypasser/internal/diff"
+	"403bypasser/internal/parser"
+	"403bypasser/internal/runner"
 )
 
 func TestWriteReportWithFindingsAndSummary(t *testing.T) {

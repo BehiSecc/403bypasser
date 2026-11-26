@@ -1,17 +1,17 @@
-# mytool
+# 403bypasser
 
 Sends HTTP request variants defined in a cases file against a base URL and path, calibrates against a live baseline, and prints only the responses that differ (status, size, title, headers, or body).
 
 ## Quick start
 
 ```bash
-go build -o mytool ./cmd/mytool
-./mytool https://example.com /api
+go build -o 403bypasser ./cmd/403bypasser
+./403bypasser https://example.com /api
 ```
 
 ## How diffing works
 
-Before running `cases.txt`, `mytool` probes `GET {base}/{path}` twice to detect dynamic body jitter and probes a random sibling path to fingerprint generic or soft-404 responses.
+Before running `cases.txt`, `403bypasser` probes `GET {base}/{path}` twice to detect dynamic body jitter and probes a random sibling path to fingerprint generic or soft-404 responses.
 
 - Prints the `BASELINE` line first, then only cases that differ from it (plus any request errors) across status, size, title, redirect target, content type, word count, or body hash.
 - Collapses cases that match the baseline or the not-found fingerprint into a summary count at the bottom.
@@ -48,7 +48,7 @@ Each non-empty line in `cases.txt` defines one request (lines starting with `#` 
 
 ```text
 .
-├── cmd/mytool/        CLI entrypoint
+├── cmd/403bypasser/   CLI entrypoint
 ├── internal/
 │   ├── parser/        Cases file lexer and template expansion
 │   ├── runner/        Concurrent HTTP execution and baseline calibration

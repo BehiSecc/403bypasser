@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode"
 
-	"mytool/internal/parser"
+	"403bypasser/internal/parser"
 )
 
 const maxTitleScanBytes = 256 * 1024
@@ -172,7 +172,7 @@ func (r *Runner) Calibrate(ctx context.Context, rawBase, rawPath string) (Calibr
 }
 
 func buildNotFoundURL(base, path string) (token, rawURL string) {
-	token = "mytool-nf-" + randomHex(4)
+	token = "403bypasser-nf-" + randomHex(4)
 	cleanPath, _, _ := strings.Cut(path, "?")
 	cleanPath = strings.TrimRight(cleanPath, "/")
 	if cleanPath == "" {

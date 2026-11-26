@@ -11,10 +11,10 @@ import (
 	"syscall"
 	"time"
 
-	"mytool/internal/diff"
-	"mytool/internal/output"
-	"mytool/internal/parser"
-	"mytool/internal/runner"
+	"403bypasser/internal/diff"
+	"403bypasser/internal/output"
+	"403bypasser/internal/parser"
+	"403bypasser/internal/runner"
 )
 
 func main() {
@@ -25,7 +25,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, defaultColor bool) int {
-	fs := flag.NewFlagSet("mytool", flag.ContinueOnError)
+	fs := flag.NewFlagSet("403bypasser", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
 	var (
@@ -49,7 +49,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, defaultCo
 	fs.BoolVar(&noColor, "no-color", false, "disable colored output")
 
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: mytool [flags] <url> <path>")
+		fmt.Fprintln(stderr, "Usage: 403bypasser [flags] <url> <path>")
 		fmt.Fprintln(stderr, "\nFlags:")
 		fs.PrintDefaults()
 	}

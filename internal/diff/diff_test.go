@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"mytool/internal/parser"
-	"mytool/internal/runner"
+	"403bypasser/internal/parser"
+	"403bypasser/internal/runner"
 )
 
 func makeResult(method, rawURL string, code int, size int64, words int, hash, title, ct, loc string) runner.Result {
@@ -26,7 +26,7 @@ func makeResult(method, rawURL string, code int, size int64, words int, hash, ti
 
 func TestAnalyzeStaticBaselineCatchesAllSignals(t *testing.T) {
 	base := makeResult("GET", "https://example.com/admin", 403, 148, 12, "hash-base", "403 Forbidden", "text/html", "")
-	nf := makeResult("GET", "https://example.com/admin-mytool-nf-1234", 404, 162, 14, "hash-404", "404 Not Found", "text/html", "")
+	nf := makeResult("GET", "https://example.com/admin-403bypasser-nf-1234", 404, 162, 14, "hash-404", "404 Not Found", "text/html", "")
 
 	cal := runner.Calibration{
 		Primary:     base,
@@ -122,8 +122,8 @@ func TestAnalyzeDynamicBaselineSuppressesJitter(t *testing.T) {
 
 func TestAnalyzeReflectedNotFoundAndSoft404(t *testing.T) {
 	base := makeResult("GET", "https://example.com/api", 403, 100, 10, "hash-403", "Denied", "text/html", "")
-	// Server echoes "/api-mytool-nf-12345678" (23 chars) once in the 404 body
-	nf := makeResult("GET", "https://example.com/api-mytool-nf-12345678", 404, 40, 3, "hash-nf1", "", "text/plain", "")
+	// Server echoes "/api-403bypasser-nf-12345678" (27 chars) once in the 404 body
+	nf := makeResult("GET", "https://example.com/api-403bypasser-nf-12345678", 404, 40, 3, "hash-nf1", "", "text/plain", "")
 
 	cal := runner.Calibration{
 		Primary:            base,
@@ -134,7 +134,7 @@ func TestAnalyzeReflectedNotFoundAndSoft404(t *testing.T) {
 		NotFoundPathEchoes: 1,
 	}
 
-	// "/apitest" (8 chars) -> 15 bytes shorter than nf URL -> 25 B, 3 words -> matches echoed 404
+	// "/apitest" (8 chars) -> 19 bytes shorter than nf URL -> 25 B, 3 words -> matches echoed 404
 	reflected404 := makeResult("GET", "https://example.com/apitest", 404, 25, 3, "hash-nf2", "", "text/plain", "")
 	// Genuine custom 404 with a bigger JSON body -> must NOT be hidden
 	custom404 := makeResult("GET", "https://example.com/api2", 404, 95, 9, "hash-custom", "", "application/json", "")
@@ -151,7 +151,7 @@ func TestAnalyzeReflectedNotFoundAndSoft404(t *testing.T) {
 func TestAnalyzeStaticSoft404DoesNotHideReal200(t *testing.T) {
 	base := makeResult("GET", "https://example.com/admin", 403, 148, 12, "hash-403", "403", "text/html", "")
 	// SPA catch-all returns static 200 "Home"
-	nf := makeResult("GET", "https://example.com/admin-mytool-nf-abcd1234", 200, 500, 40, "hash-spa", "Home", "text/html", "")
+	nf := makeResult("GET", "https://example.com/admin-403bypasser-nf-abcd1234", 200, 500, 40, "hash-spa", "Home", "text/html", "")
 
 	cal := runner.Calibration{
 		Primary:     base,
@@ -209,7 +209,7 @@ func TestAnalyzeBaselineFailedFallback(t *testing.T) {
 
 func TestAnalyzeBaselineMatchesEchoedNotFoundSuppressesMethodPathNoise(t *testing.T) {
 	base := makeResult("GET", "https://example.com/missing", 404, 19, 3, "h-get", "", "text/plain", "")
-	nf := makeResult("GET", "https://example.com/missing-mytool-nf-12345678", 404, 38, 3, "h-nf", "", "text/plain", "")
+	nf := makeResult("GET", "https://example.com/missing-403bypasser-nf-12345678", 404, 38, 3, "h-nf", "", "text/plain", "")
 
 	cal := runner.Calibration{
 		Primary:            base,

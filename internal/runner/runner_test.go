@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"mytool/internal/parser"
+	"403bypasser/internal/parser"
 )
 
 func TestRunExecutesCasesAndPreservesOrder(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"mytool/internal/runner"
+	"403bypasser/internal/runner"
 )
 
 const maxLocationDisplay = 40
