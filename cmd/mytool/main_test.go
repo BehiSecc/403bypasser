@@ -15,14 +15,16 @@ func TestCLIEndToEnd(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/secret" && r.Header.Get("Myheader") == "value":
+			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("unlocked"))
+			_, _ = w.Write([]byte("<html><title>Admin Panel</title></html>"))
 		case r.Method == http.MethodPost && r.URL.Path == "/secret":
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte("posted"))
 		case r.URL.Path == "/secrettest":
+			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte("missing"))
+			_, _ = w.Write([]byte("<html><title>Not Found</title></html>"))
 		default:
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte("denied"))
@@ -49,10 +51,11 @@ func TestCLIEndToEnd(t *testing.T) {
 
 	out := stdout.String()
 	for _, want := range []string{
-		"403            6 B  GET      " + srv.URL + "/secret",
-		"404            7 B  GET      " + srv.URL + "/secrettest",
-		"200            8 B  GET      " + srv.URL + "/secret  [Myheader: value]",
-		"201            6 B  POST     " + srv.URL + "/secret",
+		"STATUS        SIZE  METHOD   TITLE        REQUEST",
+		"403            6 B  GET      -            " + srv.URL + "/secret",
+		"404           37 B  GET      Not Found    " + srv.URL + "/secrettest",
+		"200           39 B  GET      Admin Panel  " + srv.URL + "/secret  [Myheader: value]",
+		"201            6 B  POST     -            " + srv.URL + "/secret",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout missing %q\nfull output:\n%s", want, out)

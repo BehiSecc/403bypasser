@@ -20,6 +20,7 @@ func TestWriteTablePlain(t *testing.T) {
 			},
 			StatusCode: 200,
 			Size:       128,
+			Title:      "Dashboard",
 		},
 		{
 			Case: parser.Case{
@@ -32,6 +33,7 @@ func TestWriteTablePlain(t *testing.T) {
 			},
 			StatusCode: 403,
 			Size:       19,
+			Title:      "403 — Denied",
 		},
 		{
 			Case: parser.Case{
@@ -49,10 +51,10 @@ func TestWriteTablePlain(t *testing.T) {
 
 	got := buf.String()
 	wantLines := []string{
-		"STATUS        SIZE  METHOD   REQUEST",
-		"200          128 B  GET      https://example.com/api",
-		"403           19 B  POST     https://example.com/api  [Myheader: value, X-Two: 2]",
-		"ERR              -  GET      https://bad.local/api  (connection refused)",
+		"STATUS        SIZE  METHOD   TITLE         REQUEST",
+		"200          128 B  GET      Dashboard     https://example.com/api",
+		"403           19 B  POST     403 — Denied  https://example.com/api  [Myheader: value, X-Two: 2]",
+		"ERR              -  GET      -             https://bad.local/api  (connection refused)",
 	}
 
 	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
@@ -66,12 +68,35 @@ func TestWriteTablePlain(t *testing.T) {
 	}
 }
 
+func TestWriteTableTruncatesLongTitle(t *testing.T) {
+	longTitle := "This Is An Extremely Long Page Title That Should Be Truncated Cleanly"
+	results := []runner.Result{
+		{
+			Case:       parser.Case{Method: "GET", URL: "https://example.com"},
+			StatusCode: 200,
+			Size:       50,
+			Title:      longTitle,
+		},
+	}
+
+	var buf bytes.Buffer
+	if err := WriteTable(&buf, results, Options{Color: false}); err != nil {
+		t.Fatalf("WriteTable() error: %v", err)
+	}
+
+	wantTitle := "This Is An Extremely Long Page Title ..."
+	if !strings.Contains(buf.String(), wantTitle) {
+		t.Fatalf("expected truncated title %q in output:\n%s", wantTitle, buf.String())
+	}
+}
+
 func TestWriteTableColor(t *testing.T) {
 	results := []runner.Result{
 		{
 			Case:       parser.Case{Method: "GET", URL: "https://example.com/ok"},
 			StatusCode: 200,
 			Size:       4,
+			Title:      "OK",
 		},
 		{
 			Case:       parser.Case{Method: "GET", URL: "https://example.com/fail"},

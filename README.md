@@ -1,6 +1,6 @@
 # mytool
 
-Sends HTTP request variants defined in a cases file against a base URL and path, then prints each response's status code and body size in bytes.
+Sends HTTP request variants defined in a cases file against a base URL and path, then prints each response's status code, body size in bytes, and HTML page title.
 
 ## Quick start
 
