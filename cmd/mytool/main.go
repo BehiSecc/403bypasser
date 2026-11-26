@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"mytool/internal/diff"
 	"mytool/internal/output"
 	"mytool/internal/parser"
 	"mytool/internal/runner"
@@ -110,14 +111,23 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, defaultCo
 		return 0
 	}
 
-	results := runner.Run(ctx, cases, runner.Options{
+	r := runner.New(runner.Options{
 		Workers:         workers,
 		Timeout:         timeout,
 		FollowRedirects: followRedirects,
 		InsecureTLS:     insecureTLS,
 	})
 
-	if err := output.WriteTable(stdout, results, output.Options{
+	cal, err := r.Calibrate(ctx, baseURL, targetPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	results := r.Run(ctx, cases)
+	report := diff.Analyze(cal, results)
+
+	if err := output.WriteReport(stdout, report, output.Options{
 		Color: defaultColor && !noColor,
 	}); err != nil {
 		fmt.Fprintf(stderr, "error writing output: %v\n", err)

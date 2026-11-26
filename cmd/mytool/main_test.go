@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestCLIEndToEnd(t *testing.T) {
+func TestCLIEndToEndDiffsByDefault(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/secret" && r.Header.Get("Myheader") == "value":
@@ -19,15 +19,17 @@ func TestCLIEndToEnd(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("<html><title>Admin Panel</title></html>"))
 		case r.Method == http.MethodPost && r.URL.Path == "/secret":
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte("posted"))
-		case r.URL.Path == "/secrettest":
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		case r.URL.Path == "/secret":
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("<html><title>Forbidden</title></html>"))
+		default:
 			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte("<html><title>Not Found</title></html>"))
-		default:
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte("denied"))
 		}
 	}))
 	defer srv.Close()
@@ -51,15 +53,19 @@ func TestCLIEndToEnd(t *testing.T) {
 
 	out := stdout.String()
 	for _, want := range []string{
-		"STATUS        SIZE  METHOD   TITLE        REQUEST",
-		"403            6 B  GET      -            " + srv.URL + "/secret",
-		"404           37 B  GET      Not Found    " + srv.URL + "/secrettest",
-		"200           39 B  GET      Admin Panel  " + srv.URL + "/secret  [Myheader: value]",
-		"201            6 B  POST     -            " + srv.URL + "/secret",
+		`BASELINE  403  37 B  GET  "Forbidden"  ` + srv.URL + `/secret`,
+		"200           39 B  GET      Admin Panel  status, title, size (+2 B)",
+		"201           11 B  POST     -            status, type (application/json), title, size (-26 B)",
+		"1 matched baseline, 1 matched not-found (404, 37 B)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout missing %q\nfull output:\n%s", want, out)
 		}
+	}
+
+	// Generic 404 (/secrettest) should be collapsed into the not-found summary, not listed as a finding.
+	if strings.Contains(out, "/secrettest") {
+		t.Errorf("expected /secrettest to be collapsed into not-found summary, got:\n%s", out)
 	}
 }
 

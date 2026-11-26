@@ -1,8 +1,13 @@
 package runner
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
+	"fmt"
 	"html"
 	"io"
 	"mime"
@@ -10,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"mytool/internal/parser"
 )
@@ -25,33 +31,67 @@ type Options struct {
 	Client          *http.Client
 }
 
-// Result holds the outcome of executing one request case.
+// Result holds the outcome and response fingerprint of executing one request case.
 type Result struct {
-	Case       parser.Case
-	StatusCode int
-	Size       int64
-	Title      string
-	Duration   time.Duration
-	Err        error
+	Case          parser.Case
+	StatusCode    int
+	Size          int64
+	ContentLength int64
+	Words         int
+	BodyHash      string
+	Title         string
+	ContentType   string
+	Location      string
+	FinalURL      string
+	Duration      time.Duration
+	Err           error
 }
 
-// Run executes all cases concurrently and returns results in input order.
-func Run(ctx context.Context, cases []parser.Case, opts Options) []Result {
-	if len(cases) == 0 {
-		return nil
-	}
+// Calibration holds the live reference probes for a target.
+type Calibration struct {
+	Primary            Result
+	Second             Result
+	NotFound           Result
+	HasSecond          bool
+	HasNotFound        bool
+	NotFoundPathEchoes int
+}
 
+// Runner executes HTTP requests using a shared client and configuration.
+type Runner struct {
+	opts   Options
+	client *http.Client
+}
+
+// New creates a Runner with a shared HTTP client.
+func New(opts Options) *Runner {
 	workers := opts.Workers
 	if workers < 1 {
 		workers = 1
 	}
-	if workers > len(cases) {
-		workers = len(cases)
-	}
+	opts.Workers = workers
 
 	client := opts.Client
 	if client == nil {
 		client = newHTTPClient(workers, opts.FollowRedirects, opts.InsecureTLS)
+	}
+	return &Runner{opts: opts, client: client}
+}
+
+// Run executes all cases concurrently and returns results in input order.
+func Run(ctx context.Context, cases []parser.Case, opts Options) []Result {
+	return New(opts).Run(ctx, cases)
+}
+
+// Run executes all cases concurrently and returns results in input order.
+func (r *Runner) Run(ctx context.Context, cases []parser.Case) []Result {
+	if len(cases) == 0 {
+		return nil
+	}
+
+	workers := r.opts.Workers
+	if workers > len(cases) {
+		workers = len(cases)
 	}
 
 	results := make([]Result, len(cases))
@@ -69,13 +109,84 @@ func Run(ctx context.Context, cases []parser.Case, opts Options) []Result {
 					results[idx] = Result{Case: cases[idx], Err: err}
 					continue
 				}
-				results[idx] = executeOne(ctx, client, cases[idx], opts.Timeout)
+				results[idx] = r.executeOne(ctx, cases[idx], "")
 			}
 		})
 	}
 	wg.Wait()
 
 	return results
+}
+
+// Calibrate probes the plain target twice (to detect dynamic bodies/jitter) and a
+// random nonexistent sibling path (to detect generic or soft-404 responses).
+func (r *Runner) Calibrate(ctx context.Context, rawBase, rawPath string) (Calibration, error) {
+	base, err := parser.NormalizeBase(rawBase)
+	if err != nil {
+		return Calibration{}, err
+	}
+	path := parser.NormalizePath(rawPath)
+
+	baseURL := base + "/" + path
+	baseCase := parser.Case{
+		Method: http.MethodGet,
+		URL:    baseURL,
+		Raw:    "{base}/{path}",
+	}
+
+	primary := r.executeOne(ctx, baseCase, "")
+	cal := Calibration{Primary: primary}
+	if primary.Err != nil {
+		return cal, nil
+	}
+
+	nfToken, nfURL := buildNotFoundURL(base, path)
+	notFoundCase := parser.Case{
+		Method: http.MethodGet,
+		URL:    nfURL,
+		Raw:    "not-found-probe",
+	}
+
+	var wg sync.WaitGroup
+	var second, notFound Result
+	var nfEchoes int
+	wg.Go(func() {
+		second = r.executeOne(ctx, baseCase, "")
+	})
+	wg.Go(func() {
+		notFound, nfEchoes = r.executeWithEchoCount(ctx, notFoundCase, nfToken)
+	})
+	wg.Wait()
+
+	if second.Err == nil {
+		cal.Second = second
+		cal.HasSecond = true
+	}
+	if notFound.Err == nil {
+		cal.NotFound = notFound
+		cal.HasNotFound = true
+		cal.NotFoundPathEchoes = nfEchoes
+	}
+
+	return cal, nil
+}
+
+func buildNotFoundURL(base, path string) (token, rawURL string) {
+	token = "mytool-nf-" + randomHex(4)
+	cleanPath, _, _ := strings.Cut(path, "?")
+	cleanPath = strings.TrimRight(cleanPath, "/")
+	if cleanPath == "" {
+		return token, fmt.Sprintf("%s/%s", base, token)
+	}
+	return token, fmt.Sprintf("%s/%s-%s", base, cleanPath, token)
+}
+
+func randomHex(nBytes int) string {
+	b := make([]byte, nBytes)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%x", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
 }
 
 func newHTTPClient(workers int, followRedirects, insecureTLS bool) *http.Client {
@@ -99,13 +210,18 @@ func newHTTPClient(workers int, followRedirects, insecureTLS bool) *http.Client 
 	return client
 }
 
-func executeOne(ctx context.Context, client *http.Client, c parser.Case, timeout time.Duration) Result {
+func (r *Runner) executeOne(ctx context.Context, c parser.Case, echoToken string) Result {
+	res, _ := r.executeWithEchoCount(ctx, c, echoToken)
+	return res
+}
+
+func (r *Runner) executeWithEchoCount(ctx context.Context, c parser.Case, echoToken string) (Result, int) {
 	start := time.Now()
 
 	reqCtx := ctx
 	var cancel context.CancelFunc
-	if timeout > 0 {
-		reqCtx, cancel = context.WithTimeout(ctx, timeout)
+	if r.opts.Timeout > 0 {
+		reqCtx, cancel = context.WithTimeout(ctx, r.opts.Timeout)
 		defer cancel()
 	}
 
@@ -115,7 +231,7 @@ func executeOne(ctx context.Context, client *http.Client, c parser.Case, timeout
 			Case:     c,
 			Duration: time.Since(start),
 			Err:      err,
-		}
+		}, 0
 	}
 
 	for _, h := range c.Headers {
@@ -126,46 +242,114 @@ func executeOne(ctx context.Context, client *http.Client, c parser.Case, timeout
 		req.Header.Add(h.Key, h.Value)
 	}
 
-	resp, err := client.Do(req)
+	resp, err := r.client.Do(req)
 	if err != nil {
 		return Result{
 			Case:     c,
 			Duration: time.Since(start),
 			Err:      err,
-		}
+		}, 0
 	}
 	defer resp.Body.Close()
 
-	var (
-		size    int64
-		title   string
-		readErr error
-	)
+	rawCT := resp.Header.Get("Content-Type")
+	wantTitle := shouldExtractTitle(rawCT)
+	hasher := sha256.New()
+	var words wordCounter
+	writers := []io.Writer{hasher, &words}
 
-	if shouldExtractTitle(resp.Header.Get("Content-Type")) {
-		head, err := io.ReadAll(io.LimitReader(resp.Body, maxTitleScanBytes))
-		size = int64(len(head))
-		readErr = err
-		if readErr == nil {
-			var rest int64
-			rest, readErr = io.Copy(io.Discard, resp.Body)
-			size += rest
+	var head *limitedWriter
+	if wantTitle || echoToken != "" {
+		head = &limitedWriter{limit: maxTitleScanBytes}
+		writers = append(writers, head)
+	}
+
+	size, readErr := io.Copy(io.MultiWriter(writers...), resp.Body)
+
+	var title string
+	var echoCount int
+	if head != nil && head.buf.Len() > 0 {
+		captured := head.buf.Bytes()
+		if wantTitle {
+			title = extractTitle(captured)
 		}
-		if len(head) > 0 {
-			title = extractTitle(head)
+		if echoToken != "" {
+			echoCount = bytes.Count(captured, []byte(echoToken))
 		}
-	} else {
-		size, readErr = io.Copy(io.Discard, resp.Body)
+	}
+
+	var finalURL string
+	if resp.Request != nil && resp.Request.URL != nil {
+		if u := resp.Request.URL.String(); u != c.URL {
+			finalURL = sanitizeHeaderValue(u)
+		}
 	}
 
 	return Result{
-		Case:       c,
-		StatusCode: resp.StatusCode,
-		Size:       size,
-		Title:      title,
-		Duration:   time.Since(start),
-		Err:        readErr,
+		Case:          c,
+		StatusCode:    resp.StatusCode,
+		Size:          size,
+		ContentLength: resp.ContentLength,
+		Words:         words.count,
+		BodyHash:      hex.EncodeToString(hasher.Sum(nil)),
+		Title:         title,
+		ContentType:   normalizeMediaType(rawCT),
+		Location:      sanitizeHeaderValue(resp.Header.Get("Location")),
+		FinalURL:      finalURL,
+		Duration:      time.Since(start),
+		Err:           readErr,
+	}, echoCount
+}
+
+type limitedWriter struct {
+	buf   bytes.Buffer
+	limit int
+}
+
+func (w *limitedWriter) Write(p []byte) (int, error) {
+	rem := w.limit - w.buf.Len()
+	if rem > 0 {
+		if len(p) <= rem {
+			w.buf.Write(p)
+		} else {
+			w.buf.Write(p[:rem])
+		}
 	}
+	return len(p), nil
+}
+
+type wordCounter struct {
+	count  int
+	inWord bool
+}
+
+func (w *wordCounter) Write(p []byte) (int, error) {
+	for _, b := range p {
+		if isWordSpace(b) {
+			w.inWord = false
+		} else if !w.inWord {
+			w.inWord = true
+			w.count++
+		}
+	}
+	return len(p), nil
+}
+
+func isWordSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f' || b == '\v'
+}
+
+func normalizeMediaType(raw string) string {
+	ct := strings.TrimSpace(raw)
+	if ct == "" {
+		return ""
+	}
+	mediaType, _, err := mime.ParseMediaType(ct)
+	if err != nil {
+		base, _, _ := strings.Cut(ct, ";")
+		return sanitizeHeaderValue(strings.ToLower(strings.TrimSpace(base)))
+	}
+	return strings.ToLower(mediaType)
 }
 
 func shouldExtractTitle(contentType string) bool {
@@ -328,12 +512,19 @@ func isASCIIWhitespace(c byte) bool {
 }
 
 func cleanTitle(raw string) string {
-	unescaped := html.UnescapeString(raw)
+	return collapseSafeText(html.UnescapeString(raw))
+}
+
+func sanitizeHeaderValue(raw string) string {
+	return collapseSafeText(raw)
+}
+
+func collapseSafeText(raw string) string {
 	var b strings.Builder
-	b.Grow(len(unescaped))
-	for _, r := range unescaped {
+	b.Grow(len(raw))
+	for _, r := range raw {
 		switch {
-		case r == '\t' || r == '\n' || r == '\r' || r == '\f':
+		case unicode.IsSpace(r):
 			b.WriteByte(' ')
 		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f):
 			continue

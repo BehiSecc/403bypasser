@@ -1,6 +1,6 @@
 # mytool
 
-Sends HTTP request variants defined in a cases file against a base URL and path, then prints each response's status code, body size in bytes, and HTML page title.
+Sends HTTP request variants defined in a cases file against a base URL and path, calibrates against a live baseline, and prints only the responses that differ (status, size, title, headers, or body).
 
 ## Quick start
 
@@ -8,6 +8,14 @@ Sends HTTP request variants defined in a cases file against a base URL and path,
 go build -o mytool ./cmd/mytool
 ./mytool https://example.com /api
 ```
+
+## How diffing works
+
+Before running `cases.txt`, `mytool` probes `GET {base}/{path}` twice to detect dynamic body jitter and probes a random sibling path to fingerprint generic or soft-404 responses.
+
+- Prints the `BASELINE` line first, then only cases that differ from it (plus any request errors) with the exact diff reasons (`status`, `size`, `title`, `location`, `type`, `words`, `body`).
+- Collapses cases that match the baseline or the not-found fingerprint into a summary count at the bottom.
+- Falls back to printing all results if the baseline probe fails.
 
 ## Cases format
 
@@ -43,7 +51,8 @@ Each non-empty line in `cases.txt` defines one request (lines starting with `#` 
 ├── cmd/mytool/        CLI entrypoint
 ├── internal/
 │   ├── parser/        Cases file lexer and template expansion
-│   ├── runner/        Concurrent HTTP execution
-│   └── output/        Aligned terminal table formatter
+│   ├── runner/        Concurrent HTTP execution and baseline calibration
+│   ├── diff/          Baseline comparison and not-found filtering
+│   └── output/        Aligned terminal report formatter
 └── cases.txt          Default request cases
 ```

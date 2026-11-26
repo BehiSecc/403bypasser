@@ -228,4 +228,43 @@ func TestRunFollowRedirects(t *testing.T) {
 		t.Fatalf("got status=%d size=%d title=%q, want 200 %d %q",
 			results[0].StatusCode, results[0].Size, results[0].Title, len(wantBody), "Final Page")
 	}
+	if results[0].FinalURL != srv.URL+"/final" {
+		t.Fatalf("got FinalURL %q, want %q", results[0].FinalURL, srv.URL+"/final")
+	}
+}
+
+func TestCalibrateDetectsMetricsAndPathEcho(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api" {
+			w.Header().Set("Content-Type", "text/html; charset=UTF-8")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("<html><title>Denied</title><body>Access denied here</body></html>"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = fmt.Fprintf(w, "Cannot GET %s", r.URL.Path)
+	}))
+	defer srv.Close()
+
+	r := New(Options{Workers: 2, Timeout: 2 * time.Second})
+	cal, err := r.Calibrate(context.Background(), srv.URL, "/api")
+	if err != nil {
+		t.Fatalf("Calibrate() error: %v", err)
+	}
+	if cal.Primary.Err != nil || !cal.HasSecond || !cal.HasNotFound {
+		t.Fatalf("expected full calibration, got %#v", cal)
+	}
+	if cal.Primary.BodyHash != cal.Second.BodyHash {
+		t.Fatalf("expected static body hash, got %q vs %q", cal.Primary.BodyHash, cal.Second.BodyHash)
+	}
+	if cal.Primary.ContentType != "text/html" {
+		t.Fatalf("got ContentType %q, want text/html", cal.Primary.ContentType)
+	}
+	if cal.Primary.Words != 3 {
+		t.Fatalf("got Words %d, want 3", cal.Primary.Words)
+	}
+	if cal.NotFound.StatusCode != http.StatusNotFound || cal.NotFoundPathEchoes != 1 {
+		t.Fatalf("got NotFound status=%d echoes=%d, want 404 and 1", cal.NotFound.StatusCode, cal.NotFoundPathEchoes)
+	}
 }
