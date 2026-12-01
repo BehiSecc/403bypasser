@@ -1,17 +1,11 @@
 # 403bypasser
 
-Sends HTTP request variants against a base URL and path, calibrates against a live baseline, and prints only the responses that differ (status, size, title, redirect target, headers, or body).
+Run common bypass tricks against a 401/403 endpoint and print only responses that differ from the baseline.
 
 ## Install
 
 ```bash
 go install github.com/BehiSecc/403bypasser/cmd/403bypasser@latest
-```
-
-Or build from source:
-
-```bash
-go build -o 403bypasser ./cmd/403bypasser
 ```
 
 ## Quick start
@@ -61,18 +55,3 @@ Each non-empty line defines one request (lines starting with `#` are ignored):
 - `-k` Skip TLS certificate verification (default `false`)
 - `-no-color` Disable ANSI colors
 - `-u`, `-p` Optional flags for base URL and path instead of positional arguments
-
-## Project structure
-
-```text
-.
-├── cmd/403bypasser/   CLI entrypoint
-├── internal/
-│   ├── parser/        Cases file lexer and template expansion
-│   ├── runner/        Concurrent HTTP execution and baseline calibration
-│   ├── diff/          Baseline comparison and not-found filtering
-│   └── output/        Aligned terminal report formatter
-├── cases.go           Embedded default cases loader
-├── cases.txt          Default request cases
-└── LICENSE            MIT license
-```
