@@ -1,4 +1,4 @@
-# mytool request cases for 401/403 access-control bypass testing.
+# 403bypasser request cases for 401/403 access-control bypass testing.
 # Format: {base}/{path} [-H "Name: Value" ...] [| METHOD]
 # Blank lines and lines starting with # are ignored.
 # Techniques collected from HackTricks 401/403 bypasses, byp4xx and PayloadsAllTheThings.
