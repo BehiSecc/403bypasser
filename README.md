@@ -15,8 +15,6 @@ go install github.com/BehiSecc/403bypasser/cmd/403bypasser@latest
 403bypasser -H "Cookie: session=abc" https://example.com /admin
 ```
 
-Only test targets you are authorized to scan. The built-in `cases.txt` includes state-changing HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`, WebDAV); pass a custom `-c` file if you need strictly read-only probes.
-
 ## How diffing works
 
 Before running cases, `403bypasser` probes `GET {base}/{path}` twice to detect dynamic body jitter and probes a random sibling path to fingerprint generic or soft-404 responses.
