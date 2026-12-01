@@ -47,7 +47,7 @@ Each non-empty line defines one request (lines starting with `#` are ignored):
 ```
 
 - `{base}` expands to the base URL without trailing slashes.
-- `{path}` expands to the target path without leading slashes.
+- `{path}` expands to the target path without leading slashes (`{Path}` flips the first letter of the last segment, `{PATH}` uppercases the path, `{path_hex}` and `{path_hex2}` single- or double-percent-encode its first byte).
 - `-H "Name: Value"` (or `--header`) adds a request header and can be repeated. Placeholders also expand inside header values.
 - `| METHOD` sets the HTTP method (defaults to `GET`).
 

@@ -110,12 +110,84 @@ func TestParseValidCases(t *testing.T) {
 }
 
 func TestParseEmptyPath(t *testing.T) {
-	cases, err := Parse(strings.NewReader("{base}/{path}health\n"), "http://localhost:8080", "")
+	cases, err := Parse(strings.NewReader("{base}/{path}health\n{base}/{Path}\n{base}/{PATH}\n{base}/{path_hex}\n{base}/{path_hex2}\n"), "http://localhost:8080", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(cases) != 1 || cases[0].URL != "http://localhost:8080/health" {
-		t.Fatalf("got %#v, want URL http://localhost:8080/health", cases)
+	wantURLs := []string{
+		"http://localhost:8080/health",
+		"http://localhost:8080/",
+		"http://localhost:8080/",
+		"http://localhost:8080/",
+		"http://localhost:8080/",
+	}
+	if len(cases) != len(wantURLs) {
+		t.Fatalf("got %d cases, want %d", len(cases), len(wantURLs))
+	}
+	for i, want := range wantURLs {
+		if cases[i].URL != want {
+			t.Errorf("case %d URL = %q, want %q", i, cases[i].URL, want)
+		}
+	}
+}
+
+func TestParsePathMutationPlaceholders(t *testing.T) {
+	input := strings.Join([]string{
+		"{base}/{Path}",
+		"{base}/{PATH}",
+		"{base}/{path_hex}",
+		"{base}/{path_hex2}",
+	}, "\n")
+
+	tests := []struct {
+		name string
+		path string
+		want []string
+	}{
+		{
+			name: "single segment",
+			path: "/admin",
+			want: []string{
+				"https://example.com/Admin",
+				"https://example.com/ADMIN",
+				"https://example.com/%61dmin",
+				"https://example.com/%2561dmin",
+			},
+		},
+		{
+			name: "multi segment with query",
+			path: "/api/v1/admin?tab=users",
+			want: []string{
+				"https://example.com/api/v1/Admin?tab=users",
+				"https://example.com/API/V1/ADMIN?tab=users",
+				"https://example.com/api/v1/%61dmin?tab=users",
+				"https://example.com/api/v1/%2561dmin?tab=users",
+			},
+		},
+		{
+			name: "capitalized input flips to lower",
+			path: "/Admin/",
+			want: []string{
+				"https://example.com/admin/",
+				"https://example.com/ADMIN/",
+				"https://example.com/%41dmin/",
+				"https://example.com/%2541dmin/",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cases, err := Parse(strings.NewReader(input), "https://example.com", tc.path)
+			if err != nil {
+				t.Fatalf("Parse() error: %v", err)
+			}
+			for i, want := range tc.want {
+				if cases[i].URL != want {
+					t.Errorf("case %d URL = %q, want %q", i, cases[i].URL, want)
+				}
+			}
+		})
 	}
 }
 

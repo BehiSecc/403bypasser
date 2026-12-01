@@ -74,7 +74,7 @@ func Parse(r io.Reader, rawBase, rawPath string) ([]Case, error) {
 		return nil, err
 	}
 	path := NormalizePath(rawPath)
-	replacer := strings.NewReplacer("{base}", base, "{path}", path)
+	replacer := newPathReplacer(base, path)
 
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -276,4 +276,74 @@ func isValidMethod(m string) bool {
 		}
 	}
 	return true
+}
+
+func newPathReplacer(base, path string) *strings.Replacer {
+	return strings.NewReplacer(
+		"{base}", base,
+		"{path}", path,
+		"{PATH}", upperPathPart(path),
+		"{Path}", flipFirstLetter(path),
+		"{path_hex}", encodeFirstByte(path, false),
+		"{path_hex2}", encodeFirstByte(path, true),
+	)
+}
+
+func splitPathQuery(path string) (p, suffix string) {
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		return path[:i], path[i:]
+	}
+	return path, ""
+}
+
+func upperPathPart(path string) string {
+	p, suffix := splitPathQuery(path)
+	return strings.ToUpper(p) + suffix
+}
+
+// lastSegmentStart returns the byte index of the first byte in the last non-empty
+// path segment before any query/fragment, or -1 if the path has no segment bytes.
+func lastSegmentStart(p string) int {
+	trimmed := strings.TrimRight(p, "/")
+	if trimmed == "" {
+		return -1
+	}
+	if slash := strings.LastIndexByte(trimmed, '/'); slash >= 0 {
+		return slash + 1
+	}
+	return 0
+}
+
+func flipFirstLetter(path string) string {
+	p, suffix := splitPathQuery(path)
+	start := lastSegmentStart(p)
+	if start < 0 {
+		return path
+	}
+	end := len(strings.TrimRight(p, "/"))
+	for i := start; i < end; i++ {
+		c := p[i]
+		if c >= 'a' && c <= 'z' {
+			return p[:i] + string(c-'a'+'A') + p[i+1:] + suffix
+		}
+		if c >= 'A' && c <= 'Z' {
+			return p[:i] + string(c-'A'+'a') + p[i+1:] + suffix
+		}
+	}
+	return path
+}
+
+func encodeFirstByte(path string, double bool) string {
+	p, suffix := splitPathQuery(path)
+	start := lastSegmentStart(p)
+	if start < 0 {
+		return path
+	}
+	var enc string
+	if double {
+		enc = fmt.Sprintf("%%25%02x", p[start])
+	} else {
+		enc = fmt.Sprintf("%%%02x", p[start])
+	}
+	return p[:start] + enc + p[start+1:] + suffix
 }
