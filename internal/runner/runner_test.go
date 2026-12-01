@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"403bypasser/internal/parser"
+	"github.com/BehiSecc/403bypasser/internal/parser"
 )
 
 func TestRunExecutesCasesAndPreservesOrder(t *testing.T) {
@@ -266,5 +266,86 @@ func TestCalibrateDetectsMetricsAndPathEcho(t *testing.T) {
 	}
 	if cal.NotFound.StatusCode != http.StatusNotFound || cal.NotFoundPathEchoes != 1 {
 		t.Fatalf("got NotFound status=%d echoes=%d, want 404 and 1", cal.NotFound.StatusCode, cal.NotFoundPathEchoes)
+	}
+	if strings.Contains(strings.ToLower(cal.NotFound.Case.URL), "403bypasser") {
+		t.Fatalf("not-found probe URL should not leak tool name: %q", cal.NotFound.Case.URL)
+	}
+}
+
+func TestGlobalHeadersOverrideAndUserAgentDefaults(t *testing.T) {
+	type seenReq struct {
+		cookie string
+		auth   string
+		ua     string
+		hasUA  bool
+		host   string
+	}
+	seen := make(map[string]seenReq)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, hasUA := r.Header["User-Agent"]
+		seen[r.URL.Path] = seenReq{
+			cookie: r.Header.Get("Cookie"),
+			auth:   r.Header.Get("Authorization"),
+			ua:     r.Header.Get("User-Agent"),
+			hasUA:  hasUA,
+			host:   r.Host,
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	input := strings.Join([]string{
+		`{base}/plain`,
+		`{base}/override-auth -H "Authorization: Basic YWRtaW46YWRtaW4="`,
+		`{base}/empty-ua -H "User-Agent:"`,
+		`{base}/custom-ua -H "User-Agent: CustomBot/1.0"`,
+		`{base}/override-host -H "Host: case.local"`,
+	}, "\n")
+
+	cases, err := parser.Parse(strings.NewReader(input), srv.URL, "")
+	if err != nil {
+		t.Fatalf("Parse() error: %v", err)
+	}
+
+	r := New(Options{
+		Workers: 1,
+		Timeout: 2 * time.Second,
+		Headers: []parser.Header{
+			{Key: "Cookie", Value: "sid=global"},
+			{Key: "Authorization", Value: "Bearer global-token"},
+			{Key: "Host", Value: "global.local"},
+		},
+	})
+
+	cal, err := r.Calibrate(context.Background(), srv.URL, "/cal")
+	if err != nil || cal.Primary.Err != nil {
+		t.Fatalf("Calibrate() error: err=%v primaryErr=%v", err, cal.Primary.Err)
+	}
+	if got := seen["/cal"]; got.cookie != "sid=global" || got.auth != "Bearer global-token" || got.host != "global.local" || got.ua != DefaultUserAgent {
+		t.Fatalf("calibration headers mismatch: %+v", got)
+	}
+
+	results := r.Run(context.Background(), cases)
+	for _, res := range results {
+		if res.Err != nil {
+			t.Fatalf("case %s error: %v", res.Case.URL, res.Err)
+		}
+	}
+
+	if got := seen["/plain"]; got.cookie != "sid=global" || got.auth != "Bearer global-token" || got.ua != DefaultUserAgent || got.host != "global.local" {
+		t.Fatalf("/plain headers mismatch: %+v", got)
+	}
+	if got := seen["/override-auth"]; got.cookie != "sid=global" || got.auth != "Basic YWRtaW46YWRtaW4=" {
+		t.Fatalf("/override-auth headers mismatch: %+v", got)
+	}
+	if got := seen["/empty-ua"]; got.hasUA {
+		t.Fatalf("/empty-ua expected omitted User-Agent, got %q", got.ua)
+	}
+	if got := seen["/custom-ua"]; got.ua != "CustomBot/1.0" {
+		t.Fatalf("/custom-ua got UA %q, want CustomBot/1.0", got.ua)
+	}
+	if got := seen["/override-host"]; got.host != "case.local" {
+		t.Fatalf("/override-host got Host %q, want case.local", got.host)
 	}
 }

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"403bypasser/internal/diff"
-	"403bypasser/internal/parser"
-	"403bypasser/internal/runner"
+	"github.com/BehiSecc/403bypasser/internal/diff"
+	"github.com/BehiSecc/403bypasser/internal/parser"
+	"github.com/BehiSecc/403bypasser/internal/runner"
 )
 
 func TestWriteReportWithFindingsAndSummary(t *testing.T) {
@@ -261,5 +261,86 @@ func TestSupportsColorRespectsNoColor(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	if SupportsColor(os.Stdout) {
 		t.Fatal("SupportsColor() should be false when NO_COLOR is set")
+	}
+}
+
+func TestWriteReportShowsRedirectsAndHiddenDiffReasons(t *testing.T) {
+	base := runner.Result{
+		Case:       parser.Case{Method: "GET", URL: "https://example.com/admin"},
+		StatusCode: 302,
+		Size:       0,
+		Location:   "/login",
+	}
+
+	report := diff.Report{
+		BaselineProbe: base,
+		Baseline:      &diff.Baseline{Primary: base},
+		Findings: []diff.Finding{
+			{
+				Result: runner.Result{
+					Case: parser.Case{
+						Method:  "GET",
+						URL:     "https://example.com/admin",
+						Headers: []parser.Header{{Key: "Host", Value: "localhost"}},
+					},
+					StatusCode: 302,
+					Size:       0,
+					Location:   "/dashboard",
+				},
+				Reasons: []string{"location -> /dashboard"},
+			},
+			{
+				Result: runner.Result{
+					Case:       parser.Case{Method: "GET", URL: "https://example.com/admin/"},
+					StatusCode: 200,
+					Size:       120,
+					Title:      "Panel",
+					FinalURL:   "https://example.com/panel",
+				},
+				Reasons: []string{"status", "redirect -> https://example.com/panel", "title", "size (+120 B)"},
+			},
+			{
+				Result: runner.Result{
+					Case:       parser.Case{Method: "GET", URL: "https://example.com/admin"},
+					StatusCode: 302,
+					Size:       0,
+				},
+				Reasons: []string{"no location"},
+			},
+			{
+				Result: runner.Result{
+					Case:       parser.Case{Method: "GET", URL: "https://example.com/admin"},
+					StatusCode: 302,
+					Size:       0,
+					Location:   "/login",
+				},
+				Reasons: []string{"type (application/json)", "body"},
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	if err := WriteReport(&buf, report, Options{Color: false}); err != nil {
+		t.Fatalf("WriteReport() error: %v", err)
+	}
+
+	wantLines := []string{
+		"BASELINE  302  0 B  GET  https://example.com/admin  -> /login",
+		"",
+		"STATUS        SIZE  METHOD   TITLE  REQUEST",
+		"302            0 B  GET      -      https://example.com/admin  [Host: localhost]  -> /dashboard",
+		"200          120 B  GET      Panel  https://example.com/admin/  -> https://example.com/panel",
+		"302            0 B  GET      -      https://example.com/admin  (diff: no location)",
+		"302            0 B  GET      -      https://example.com/admin  -> /login  (diff: type (application/json), body)",
+	}
+
+	got := strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n")
+	if len(got) != len(wantLines) {
+		t.Fatalf("got %d lines, want %d:\n%s", len(got), len(wantLines), buf.String())
+	}
+	for i := range wantLines {
+		if got[i] != wantLines[i] {
+			t.Errorf("line %d:\ngot:  %q\nwant: %q", i, got[i], wantLines[i])
+		}
 	}
 }

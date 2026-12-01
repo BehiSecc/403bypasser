@@ -7,9 +7,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"403bypasser/internal/diff"
-	"403bypasser/internal/parser"
-	"403bypasser/internal/runner"
+	"github.com/BehiSecc/403bypasser/internal/diff"
+	"github.com/BehiSecc/403bypasser/internal/parser"
+	"github.com/BehiSecc/403bypasser/internal/runner"
 )
 
 const (
@@ -20,7 +20,8 @@ const (
 	ansiYellow = "\033[33m"
 	ansiCyan   = "\033[36m"
 
-	maxTitleWidth = 36
+	maxTitleWidth    = 36
+	maxLocationWidth = 60
 )
 
 // Options controls output formatting.
@@ -63,11 +64,7 @@ func WriteReport(w io.Writer, report diff.Report, opts Options) error {
 		return err
 	}
 
-	results := make([]runner.Result, len(report.Findings))
-	for i, f := range report.Findings {
-		results[i] = f.Result
-	}
-	if err := WriteTable(w, results, opts); err != nil {
+	if err := writeFindingsTable(w, report.Findings, opts); err != nil {
 		return err
 	}
 
@@ -87,10 +84,18 @@ func WriteReport(w io.Writer, report diff.Report, opts Options) error {
 
 // WriteTable writes request results as an aligned table.
 func WriteTable(w io.Writer, results []runner.Result, opts Options) error {
-	titles := make([]string, len(results))
-	titleWidth := len("TITLE")
+	findings := make([]diff.Finding, len(results))
 	for i, r := range results {
-		t := truncateRunes(r.Title, maxTitleWidth)
+		findings[i] = diff.Finding{Result: r}
+	}
+	return writeFindingsTable(w, findings, opts)
+}
+
+func writeFindingsTable(w io.Writer, findings []diff.Finding, opts Options) error {
+	titles := make([]string, len(findings))
+	titleWidth := len("TITLE")
+	for i, f := range findings {
+		t := truncateRunes(f.Result.Title, maxTitleWidth)
 		titles[i] = t
 		if n := utf8.RuneCountInString(t); n > titleWidth {
 			titleWidth = n
@@ -105,12 +110,13 @@ func WriteTable(w io.Writer, results []runner.Result, opts Options) error {
 		return err
 	}
 
-	for i, r := range results {
+	for i, f := range findings {
+		r := f.Result
 		statusCell := formatStatus(r.StatusCode, r.Err, opts.Color)
 		sizeCell := formatSize(r.StatusCode, r.Size, r.Err)
 		methodCell := fmt.Sprintf("%-7s", r.Case.Method)
 		titleCell := formatTitle(titles[i], titleWidth, opts.Color)
-		reqCell := formatRequest(r.Case, r.Err, opts.Color)
+		reqCell := formatRequest(r, hiddenDiffNote(f.Reasons), opts.Color)
 
 		if _, err := fmt.Fprintf(w, "%s  %s  %s  %s  %s\n", statusCell, sizeCell, methodCell, titleCell, reqCell); err != nil {
 			return err
@@ -151,10 +157,12 @@ func writeBaseline(w io.Writer, report diff.Report, opts Options) error {
 		parts = append(parts, fmt.Sprintf("%q", truncateRunes(p.Title, maxTitleWidth)))
 	}
 	parts = append(parts, p.Case.URL)
-	if p.Location != "" {
-		parts = append(parts, "-> "+truncateRunes(p.Location, 40))
-	} else if p.FinalURL != "" {
-		parts = append(parts, "-> "+truncateRunes(p.FinalURL, 40))
+	if target := redirectTarget(p); target != "" {
+		redir := "-> " + truncateRunes(target, maxLocationWidth)
+		if opts.Color {
+			redir = ansiCyan + redir + ansiReset
+		}
+		parts = append(parts, redir)
 	}
 	if report.Baseline.BaselineIsNotFound {
 		note := "(matches not-found)"
@@ -262,12 +270,38 @@ func padRight(s string, width int) string {
 	return s + strings.Repeat(" ", width-n)
 }
 
-func formatRequest(c parser.Case, err error, color bool) string {
-	var b strings.Builder
-	b.WriteString(c.URL)
+func redirectTarget(r runner.Result) string {
+	if r.Location != "" {
+		return r.Location
+	}
+	return r.FinalURL
+}
 
-	if len(c.Headers) > 0 {
-		headers := formatHeaders(c.Headers)
+// hiddenDiffNote returns a compact diff note only when none of the finding's reasons
+// are already visible from STATUS, SIZE, TITLE, redirect target, or error output.
+func hiddenDiffNote(reasons []string) string {
+	if len(reasons) == 0 {
+		return ""
+	}
+	for _, reason := range reasons {
+		if reason == "status" ||
+			reason == "title" ||
+			reason == "error" ||
+			strings.HasPrefix(reason, "size ") ||
+			strings.HasPrefix(reason, "location -> ") ||
+			strings.HasPrefix(reason, "redirect -> ") {
+			return ""
+		}
+	}
+	return "(diff: " + strings.Join(reasons, ", ") + ")"
+}
+
+func formatRequest(r runner.Result, diffNote string, color bool) string {
+	var b strings.Builder
+	b.WriteString(r.Case.URL)
+
+	if len(r.Case.Headers) > 0 {
+		headers := formatHeaders(r.Case.Headers)
 		b.WriteString("  ")
 		if color {
 			b.WriteString(ansiDim)
@@ -278,8 +312,31 @@ func formatRequest(c parser.Case, err error, color bool) string {
 		}
 	}
 
-	if err != nil {
-		errText := fmt.Sprintf("(%v)", err)
+	if target := redirectTarget(r); target != "" {
+		redir := "-> " + truncateRunes(target, maxLocationWidth)
+		b.WriteString("  ")
+		if color {
+			b.WriteString(ansiCyan)
+			b.WriteString(redir)
+			b.WriteString(ansiReset)
+		} else {
+			b.WriteString(redir)
+		}
+	}
+
+	if diffNote != "" {
+		b.WriteString("  ")
+		if color {
+			b.WriteString(ansiDim)
+			b.WriteString(diffNote)
+			b.WriteString(ansiReset)
+		} else {
+			b.WriteString(diffNote)
+		}
+	}
+
+	if r.Err != nil {
+		errText := fmt.Sprintf("(%v)", r.Err)
 		b.WriteString("  ")
 		if color {
 			b.WriteString(ansiRed)

@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"403bypasser/internal/parser"
-	"403bypasser/internal/runner"
+	"github.com/BehiSecc/403bypasser/internal/parser"
+	"github.com/BehiSecc/403bypasser/internal/runner"
 )
 
 func makeResult(method, rawURL string, code int, size int64, words int, hash, title, ct, loc string) runner.Result {
@@ -187,6 +187,27 @@ func TestAnalyzeRedirectLocationChange(t *testing.T) {
 	}
 	if !reflect.DeepEqual(report.Findings[0].Reasons, []string{"location -> /dashboard"}) {
 		t.Fatalf("reasons = %v, want [location -> /dashboard]", report.Findings[0].Reasons)
+	}
+}
+
+func TestAnalyzeFollowedRedirectNotSuppressedByNotFound(t *testing.T) {
+	base := makeResult("GET", "https://example.com/admin", 403, 100, 10, "hash-403", "Denied", "text/html", "")
+	nf := makeResult("GET", "https://example.com/admin-a1b2c3d4", 200, 500, 40, "hash-spa", "Home", "text/html", "")
+
+	cal := runner.Calibration{
+		Primary:     base,
+		Second:      base,
+		HasSecond:   true,
+		NotFound:    nf,
+		HasNotFound: true,
+	}
+
+	redirected := makeResult("GET", "https://example.com/admin/", 200, 500, 40, "hash-spa", "Home", "text/html", "")
+	redirected.FinalURL = "https://example.com/home"
+
+	report := Analyze(cal, []runner.Result{redirected})
+	if report.MatchedNotFound != 0 || len(report.Findings) != 1 {
+		t.Fatalf("expected followed redirect to surface as finding, got matchedNotFound=%d findings=%#v", report.MatchedNotFound, report.Findings)
 	}
 }
 

@@ -89,4 +89,59 @@ func TestCLIValidationErrors(t *testing.T) {
 	if code := run(context.Background(), []string{"-c", "nonexistent.txt", "https://example.com", "/api"}, &stdout, &stderr, false); code != 1 {
 		t.Fatalf("missing file exit code = %d, want 1", code)
 	}
+
+	stderr.Reset()
+	if code := run(context.Background(), []string{"-H", "InvalidHeader", "https://example.com", "/api"}, &stdout, &stderr, false); code != 2 {
+		t.Fatalf("invalid -H exit code = %d, want 2", code)
+	}
+}
+
+func TestCLIBuiltInCasesGlobalHeadersAndRedirectOutput(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") != "sid=secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte("unauthorized"))
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/admin/":
+			w.Header().Set("Location", "/dashboard")
+			w.WriteHeader(http.StatusFound)
+		case r.URL.Path == "/admin":
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("<html><title>Forbidden</title></html>"))
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("<html><title>Not Found</title></html>"))
+		}
+	}))
+	defer srv.Close()
+
+	// Run from a temp directory with no local cases.txt to verify embedded cases work anywhere.
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd: %v", err)
+	}
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatalf("Chdir: %v", err)
+	}
+	defer func() { _ = os.Chdir(origWD) }()
+
+	var stdout, stderr bytes.Buffer
+	code := run(context.Background(), []string{"-H", "Cookie: sid=secret", "-w", "4", srv.URL, "/admin"}, &stdout, &stderr, false)
+	if code != 0 {
+		t.Fatalf("run() exit code = %d, stderr = %s", code, stderr.String())
+	}
+
+	out := stdout.String()
+	for _, want := range []string{
+		`BASELINE  403  37 B  GET  "Forbidden"  ` + srv.URL + `/admin`,
+		"302            0 B  GET      -      " + srv.URL + "/admin/  -> /dashboard",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout missing %q\nfull output:\n%s", want, out)
+		}
+	}
 }

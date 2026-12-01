@@ -17,10 +17,15 @@ import (
 	"time"
 	"unicode"
 
-	"403bypasser/internal/parser"
+	"github.com/BehiSecc/403bypasser/internal/parser"
 )
 
-const maxTitleScanBytes = 256 * 1024
+const (
+	maxTitleScanBytes = 256 * 1024
+
+	// DefaultUserAgent is sent when neither global nor per-case headers specify User-Agent.
+	DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 
 // Options configures request execution.
 type Options struct {
@@ -28,6 +33,7 @@ type Options struct {
 	Timeout         time.Duration
 	FollowRedirects bool
 	InsecureTLS     bool
+	Headers         []parser.Header
 	Client          *http.Client
 }
 
@@ -70,6 +76,9 @@ func New(opts Options) *Runner {
 		workers = 1
 	}
 	opts.Workers = workers
+	if len(opts.Headers) > 0 {
+		opts.Headers = append([]parser.Header(nil), opts.Headers...)
+	}
 
 	client := opts.Client
 	if client == nil {
@@ -103,7 +112,9 @@ func (r *Runner) Run(ctx context.Context, cases []parser.Case) []Result {
 
 	var wg sync.WaitGroup
 	for range workers {
-		wg.Go(func() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 			for idx := range jobs {
 				if err := ctx.Err(); err != nil {
 					results[idx] = Result{Case: cases[idx], Err: err}
@@ -111,7 +122,7 @@ func (r *Runner) Run(ctx context.Context, cases []parser.Case) []Result {
 				}
 				results[idx] = r.executeOne(ctx, cases[idx], "")
 			}
-		})
+		}()
 	}
 	wg.Wait()
 
@@ -150,12 +161,15 @@ func (r *Runner) Calibrate(ctx context.Context, rawBase, rawPath string) (Calibr
 	var wg sync.WaitGroup
 	var second, notFound Result
 	var nfEchoes int
-	wg.Go(func() {
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
 		second = r.executeOne(ctx, baseCase, "")
-	})
-	wg.Go(func() {
+	}()
+	go func() {
+		defer wg.Done()
 		notFound, nfEchoes = r.executeWithEchoCount(ctx, notFoundCase, nfToken)
-	})
+	}()
 	wg.Wait()
 
 	if second.Err == nil {
@@ -172,7 +186,7 @@ func (r *Runner) Calibrate(ctx context.Context, rawBase, rawPath string) (Calibr
 }
 
 func buildNotFoundURL(base, path string) (token, rawURL string) {
-	token = "403bypasser-nf-" + randomHex(4)
+	token = randomHex(8)
 	cleanPath, _, _ := strings.Cut(path, "?")
 	cleanPath = strings.TrimRight(cleanPath, "/")
 	if cleanPath == "" {
@@ -234,12 +248,41 @@ func (r *Runner) executeWithEchoCount(ctx context.Context, c parser.Case, echoTo
 		}, 0
 	}
 
+	overridden := make(map[string]bool, len(c.Headers))
+	hasUserAgent := false
+	for _, h := range c.Headers {
+		key := strings.ToLower(h.Key)
+		overridden[key] = true
+		if key == "user-agent" {
+			hasUserAgent = true
+		}
+	}
+
+	for _, h := range r.opts.Headers {
+		key := strings.ToLower(h.Key)
+		if overridden[key] {
+			continue
+		}
+		if key == "user-agent" {
+			hasUserAgent = true
+		}
+		if key == "host" {
+			req.Host = h.Value
+			continue
+		}
+		req.Header.Add(h.Key, h.Value)
+	}
+
 	for _, h := range c.Headers {
 		if strings.EqualFold(h.Key, "Host") {
 			req.Host = h.Value
 			continue
 		}
 		req.Header.Add(h.Key, h.Value)
+	}
+
+	if !hasUserAgent {
+		req.Header.Set("User-Agent", DefaultUserAgent)
 	}
 
 	resp, err := r.client.Do(req)

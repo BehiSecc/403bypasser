@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"net/url"
 
-	"403bypasser/internal/runner"
+	"github.com/BehiSecc/403bypasser/internal/runner"
 )
 
-const maxLocationDisplay = 40
+const maxLocationDisplay = 60
 
 // Baseline describes the calibrated normal and not-found response profiles.
 type Baseline struct {
@@ -180,7 +180,7 @@ func matchesNotFound(b Baseline, res runner.Result) bool {
 		return false
 	}
 
-	if res.StatusCode != nf.StatusCode || res.Location != nf.Location {
+	if res.StatusCode != nf.StatusCode || res.Location != nf.Location || res.FinalURL != nf.FinalURL {
 		return false
 	}
 	if res.ContentType != nf.ContentType && !(res.Case.Method == http.MethodHead && res.ContentType == "") {

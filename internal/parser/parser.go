@@ -147,21 +147,21 @@ func parseLine(lineNum int, raw string, replacer *strings.Replacer) (Case, error
 				return Case{}, fmt.Errorf("missing header value after %s", tok.val)
 			}
 			i++
-			h, err := parseHeader(replacer.Replace(tokens[i].val))
+			h, err := ParseHeader(replacer.Replace(tokens[i].val))
 			if err != nil {
 				return Case{}, err
 			}
 			c.Headers = append(c.Headers, h)
 
 		case strings.HasPrefix(tok.val, "-H") && len(tok.val) > 2:
-			h, err := parseHeader(replacer.Replace(tok.val[2:]))
+			h, err := ParseHeader(replacer.Replace(tok.val[2:]))
 			if err != nil {
 				return Case{}, err
 			}
 			c.Headers = append(c.Headers, h)
 
 		case strings.HasPrefix(tok.val, "--header="):
-			h, err := parseHeader(replacer.Replace(strings.TrimPrefix(tok.val, "--header=")))
+			h, err := ParseHeader(replacer.Replace(strings.TrimPrefix(tok.val, "--header=")))
 			if err != nil {
 				return Case{}, err
 			}
@@ -175,7 +175,8 @@ func parseLine(lineNum int, raw string, replacer *strings.Replacer) (Case, error
 	return c, nil
 }
 
-func parseHeader(raw string) (Header, error) {
+// ParseHeader parses a single "Name: Value" header string.
+func ParseHeader(raw string) (Header, error) {
 	key, val, ok := strings.Cut(raw, ":")
 	if !ok {
 		return Header{}, fmt.Errorf("invalid header %q (expected \"Name: Value\")", raw)

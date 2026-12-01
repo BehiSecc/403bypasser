@@ -11,11 +11,31 @@ import (
 	"syscall"
 	"time"
 
-	"403bypasser/internal/diff"
-	"403bypasser/internal/output"
-	"403bypasser/internal/parser"
-	"403bypasser/internal/runner"
+	bypasser "github.com/BehiSecc/403bypasser"
+	"github.com/BehiSecc/403bypasser/internal/diff"
+	"github.com/BehiSecc/403bypasser/internal/output"
+	"github.com/BehiSecc/403bypasser/internal/parser"
+	"github.com/BehiSecc/403bypasser/internal/runner"
 )
+
+type headerList []parser.Header
+
+func (h *headerList) String() string {
+	parts := make([]string, len(*h))
+	for i, hdr := range *h {
+		parts[i] = hdr.Key + ": " + hdr.Value
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (h *headerList) Set(val string) error {
+	hdr, err := parser.ParseHeader(val)
+	if err != nil {
+		return err
+	}
+	*h = append(*h, hdr)
+	return nil
+}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -37,11 +57,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, defaultCo
 		followRedirects bool
 		insecureTLS     bool
 		noColor         bool
+		globalHeaders   headerList
 	)
 
-	fs.StringVar(&casesFile, "c", "cases.txt", "path to cases file")
+	fs.StringVar(&casesFile, "c", "", "path to custom cases file (default: built-in)")
 	fs.StringVar(&baseURL, "u", "", "base URL (alternative to positional <url>)")
 	fs.StringVar(&targetPath, "p", "", "target path (alternative to positional <path>)")
+	fs.Var(&globalHeaders, "H", `extra request header "Name: Value" (repeatable)`)
 	fs.IntVar(&workers, "w", 10, "number of concurrent workers")
 	fs.DurationVar(&timeout, "t", 10*time.Second, "per-request timeout")
 	fs.BoolVar(&followRedirects, "follow", false, "follow HTTP redirects")
@@ -101,13 +123,26 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, defaultCo
 		return 2
 	}
 
-	cases, err := parser.ParseFile(casesFile, baseURL, targetPath)
+	var (
+		cases []parser.Case
+		err   error
+	)
+	if casesFile == "" {
+		cases, err = parser.Parse(strings.NewReader(bypasser.DefaultCases), baseURL, targetPath)
+	} else {
+		cases, err = parser.ParseFile(casesFile, baseURL, targetPath)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
+
 	if len(cases) == 0 {
-		fmt.Fprintf(stderr, "no cases found in %s\n", casesFile)
+		if casesFile == "" {
+			fmt.Fprintln(stderr, "no built-in cases found")
+		} else {
+			fmt.Fprintf(stderr, "no cases found in %s\n", casesFile)
+		}
 		return 0
 	}
 
@@ -116,6 +151,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, defaultCo
 		Timeout:         timeout,
 		FollowRedirects: followRedirects,
 		InsecureTLS:     insecureTLS,
+		Headers:         globalHeaders,
 	})
 
 	cal, err := r.Calibrate(ctx, baseURL, targetPath)
