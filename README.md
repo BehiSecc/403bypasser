@@ -1,25 +1,42 @@
 # 403bypasser
 
-Sends HTTP request variants defined in a cases file against a base URL and path, calibrates against a live baseline, and prints only the responses that differ (status, size, title, headers, or body).
+Sends HTTP request variants against a base URL and path, calibrates against a live baseline, and prints only the responses that differ (status, size, title, redirect target, headers, or body).
+
+## Install
+
+```bash
+go install github.com/BehiSecc/403bypasser/cmd/403bypasser@latest
+```
+
+Or build from source:
+
+```bash
+go build -o 403bypasser ./cmd/403bypasser
+```
 
 ## Quick start
 
 ```bash
-go build -o 403bypasser ./cmd/403bypasser
-./403bypasser https://example.com /api
+403bypasser https://example.com /api
+403bypasser -H "Cookie: session=abc" https://example.com /admin
 ```
+
+Only test targets you are authorized to scan. The built-in `cases.txt` includes state-changing HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`, WebDAV); pass a custom `-c` file if you need strictly read-only probes.
 
 ## How diffing works
 
-Before running `cases.txt`, `403bypasser` probes `GET {base}/{path}` twice to detect dynamic body jitter and probes a random sibling path to fingerprint generic or soft-404 responses.
+Before running cases, `403bypasser` probes `GET {base}/{path}` twice to detect dynamic body jitter and probes a random sibling path to fingerprint generic or soft-404 responses.
 
 - Prints the `BASELINE` line first, then only cases that differ from it (plus any request errors) across status, size, title, redirect target, content type, word count, or body hash.
+- Displays redirect destinations inline (`-> target`) and appends a diff note when only non-column attributes (content type, word count, body hash, or missing redirect) changed.
 - Collapses cases that match the baseline or the not-found fingerprint into a summary count at the bottom.
 - Falls back to printing all results if the baseline probe fails.
 
 ## Cases format
 
-Each non-empty line in `cases.txt` defines one request (lines starting with `#` are ignored):
+`cases.txt` is embedded into the binary by default. Pass `-c path/to/cases.txt` to use a custom file.
+
+Each non-empty line defines one request (lines starting with `#` are ignored):
 
 ```text
 {base}/{path}
@@ -36,7 +53,8 @@ Each non-empty line in `cases.txt` defines one request (lines starting with `#` 
 
 ## Flags
 
-- `-c` Path to cases file (default `cases.txt`)
+- `-c` Path to custom cases file (default: built-in `cases.txt`)
+- `-H` Extra request header `"Name: Value"` sent on calibration and all cases (repeatable; overridden by matching per-case headers)
 - `-w` Concurrent workers (default `10`)
 - `-t` Per-request timeout (default `10s`)
 - `-follow` Follow HTTP redirects (default `false`)
@@ -54,5 +72,7 @@ Each non-empty line in `cases.txt` defines one request (lines starting with `#` 
 │   ├── runner/        Concurrent HTTP execution and baseline calibration
 │   ├── diff/          Baseline comparison and not-found filtering
 │   └── output/        Aligned terminal report formatter
-└── cases.txt          Default request cases
+├── cases.go           Embedded default cases loader
+├── cases.txt          Default request cases
+└── LICENSE            MIT license
 ```
